@@ -10,6 +10,7 @@ import android.widget.TextView
 import android.graphics.Color
 import android.graphics.Typeface
 import android.content.Context
+import android.content.Intent
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
