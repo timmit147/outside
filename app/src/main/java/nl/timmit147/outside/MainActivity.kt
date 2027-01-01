@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private var accessToken: String? = null
     private var username: String? = null
     private var fileSha: String? = null
+    @Volatile private var deviceLoginInProgress = false
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("outside", Context.MODE_PRIVATE) }
@@ -63,7 +64,16 @@ class MainActivity : Activity() {
         accessToken = securePrefs.getString("token", null)
         username = securePrefs.getString("username", null)
         buildLayout()
-        if (accessToken == null) showLogin() else showTimer()
+        if (accessToken != null) {
+            showTimer()
+        } else if (prefs.getString("device_code", null) != null) {
+            val userCode = prefs.getString("user_code", "") ?: ""
+            val verifyUrl = prefs.getString("verify_url", "https://github.com/login/device") ?: "https://github.com/login/device"
+            showDeviceCode(verifyUrl, userCode, false)
+            resumeDeviceLogin()
+        } else {
+            showLogin()
+        }
     }
 
     private fun buildLayout() {
@@ -102,6 +112,7 @@ class MainActivity : Activity() {
     }
 
     private fun startDeviceLogin() {
+        if (deviceLoginInProgress) return
         status.text = "Verbinding maken met GitHub…"
         worker.execute {
             try {
@@ -111,49 +122,96 @@ class MainActivity : Activity() {
                     null
                 )
                 val data = parseForm(response)
-                val deviceCode = data["device_code"] ?: error("Geen device code ontvangen")
-                val userCode = data["user_code"] ?: error("Geen gebruikerscode ontvangen")
+                val deviceCode = data["device_code"] ?: error("GitHub gaf geen apparaatcode terug: $response")
+                val userCode = data["user_code"] ?: error("GitHub gaf geen gebruikerscode terug: $response")
                 val verifyUrl = data["verification_uri"] ?: "https://github.com/login/device"
                 val interval = (data["interval"]?.toLongOrNull() ?: 5L) * 1000L
-                val expires = (data["expires_in"]?.toLongOrNull() ?: 900L) * 1000L
-                handler.post {
-                    showDeviceCode(verifyUrl, userCode)
-                }
-                val deadline = SystemClock.elapsedRealtime() + expires
-                while (SystemClock.elapsedRealtime() < deadline) {
-                    Thread.sleep(interval)
-                    val tokenResponse = postForm(
-                        "https://github.com/login/oauth/access_token",
-                        mapOf(
-                            "client_id" to CLIENT_ID,
-                            "device_code" to deviceCode,
-                            "grant_type" to "urn:ietf:params:oauth:grant-type:device_code"
-                        ),
-                        null
-                    )
-                    val tokenData = parseForm(tokenResponse)
-                    val token = tokenData["access_token"]
-                    if (token != null) {
-                        val user = apiGet("/user", token).getString("login")
-                        securePrefs.edit().putString("token", token).putString("username", user).apply()
-                        accessToken = token
-                        username = user
-                        syncFromGitHub()
-                        handler.post { showTimer() }
-                        return@execute
-                    }
-                    val errorCode = tokenData["error"]
-                    if (errorCode == "access_denied" || errorCode == "expired_token") error("GitHub-login verlopen of geweigerd")
-                    if (errorCode != "authorization_pending" && errorCode != "slow_down") error(tokenData["error_description"] ?: errorCode ?: "Login mislukt")
-                }
-                error("De inlogcode is verlopen. Probeer opnieuw.")
+                val expiresAt = System.currentTimeMillis() + (data["expires_in"]?.toLongOrNull() ?: 900L) * 1000L
+                prefs.edit()
+                    .putString("device_code", deviceCode)
+                    .putString("user_code", userCode)
+                    .putString("verify_url", verifyUrl)
+                    .putLong("device_interval", interval)
+                    .putLong("device_expires_at", expiresAt)
+                    .apply()
+                handler.post { showDeviceCode(verifyUrl, userCode, true) }
+                pollForDeviceToken(deviceCode, interval, expiresAt)
             } catch (e: Exception) {
+                deviceLoginInProgress = false
                 handler.post { status.text = e.message ?: "Inloggen mislukt. Probeer opnieuw." }
             }
         }
     }
 
-    private fun showDeviceCode(verifyUrl: String, userCode: String) {
+    private fun resumeDeviceLogin() {
+        if (deviceLoginInProgress) return
+        val deviceCode = prefs.getString("device_code", null) ?: return
+        val interval = prefs.getLong("device_interval", 5000L)
+        val expiresAt = prefs.getLong("device_expires_at", 0L)
+        worker.execute { pollForDeviceToken(deviceCode, interval, expiresAt) }
+    }
+
+    private fun pollForDeviceToken(deviceCode: String, initialInterval: Long, expiresAt: Long) {
+        if (deviceLoginInProgress) return
+        deviceLoginInProgress = true
+        try {
+            var interval = initialInterval.coerceAtLeast(5000L)
+            while (System.currentTimeMillis() < expiresAt) {
+                Thread.sleep(interval)
+                val tokenResponse = postForm(
+                    "https://github.com/login/oauth/access_token",
+                    mapOf(
+                        "client_id" to CLIENT_ID,
+                        "device_code" to deviceCode,
+                        "grant_type" to "urn:ietf:params:oauth:grant-type:device_code"
+                    ),
+                    null
+                )
+                val tokenData = parseForm(tokenResponse)
+                val token = tokenData["access_token"]
+                if (!token.isNullOrBlank()) {
+                    val user = apiGet("/user", token).getString("login")
+                    securePrefs.edit().putString("token", token).putString("username", user).apply()
+                    prefs.edit()
+                        .remove("device_code")
+                        .remove("user_code")
+                        .remove("verify_url")
+                        .remove("device_interval")
+                        .remove("device_expires_at")
+                        .apply()
+                    accessToken = token
+                    username = user
+                    try { syncFromGitHub() } catch (_: Exception) { }
+                    deviceLoginInProgress = false
+                    handler.post { showTimer() }
+                    return
+                }
+                when (tokenData["error"]) {
+                    "authorization_pending" -> Unit
+                    "slow_down" -> interval += 5000L
+                    "access_denied" -> error("De GitHub-toestemming is geweigerd. Tik opnieuw op verbinden.")
+                    "expired_token" -> error("De GitHub-code is verlopen. Tik opnieuw op verbinden.")
+                    else -> error(tokenData["error_description"] ?: tokenData["error"] ?: "GitHub-login mislukt")
+                }
+                prefs.edit().putLong("device_interval", interval).apply()
+            }
+            error("De GitHub-code is verlopen. Tik opnieuw op verbinden.")
+        } catch (e: Exception) {
+            handler.post {
+                if (accessToken == null && ::status.isInitialized) {
+                    status.text = e.message ?: "Verbinding mislukt. Probeer opnieuw."
+                }
+            }
+            if (e.message?.contains("verlopen") == true || e.message?.contains("geweigerd") == true) {
+                prefs.edit().remove("device_code").remove("user_code").remove("verify_url")
+                    .remove("device_interval").remove("device_expires_at").apply()
+            }
+        } finally {
+            deviceLoginInProgress = false
+        }
+    }
+
+    private fun showDeviceCode(verifyUrl: String, userCode: String, openBrowser: Boolean = true) {
         root.removeAllViews()
         root.setBackgroundColor(Color.rgb(238, 240, 238))
 
@@ -199,7 +257,7 @@ class MainActivity : Activity() {
         root.addView(open)
 
         copyDeviceCode(userCode)
-        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(verifyUrl)))
+        if (openBrowser) startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(verifyUrl)))
     }
 
     private fun copyDeviceCode(code: String) {
@@ -353,7 +411,11 @@ class MainActivity : Activity() {
             readTimeout = 15000
         }
         OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { it.write(body) }
-        return connection.inputStream.bufferedReader().use { it.readText() }
+        val code = connection.responseCode
+        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+        val content = stream?.bufferedReader()?.use { it.readText() } ?: ""
+        if (code !in 200..299) throw IllegalStateException("GitHub-loginfout ($code): $content")
+        return content
     }
 
     private fun parseForm(value: String): Map<String, String> {
