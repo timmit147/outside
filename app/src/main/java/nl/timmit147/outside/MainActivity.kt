@@ -37,6 +37,18 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.decorView.systemUiVisibility = (
+            android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        )
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_FULLSCREEN,
+            WindowManager.LayoutParams.FLAG_FULLSCREEN
+        )
         loadDailyTotals()
         buildLayout()
         render()
@@ -45,34 +57,24 @@ class MainActivity : Activity() {
     private fun buildLayout() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP
-            setPadding(14, 24, 14, 12)
-            setBackgroundColor(Color.rgb(245, 246, 244))
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.rgb(226, 230, 225))
             isClickable = true
+            isFocusable = true
             setOnClickListener { toggleTimer() }
         }
         setContentView(root)
 
-        val title = TextView(this).apply {
-            text = "outside"
-            textSize = 25f
-            gravity = Gravity.CENTER
-            setTextColor(Color.rgb(48, 56, 50))
-            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setPadding(0, 4, 0, 18)
-            setOnClickListener { toggleTimer() }
-        }
-        root.addView(title, LinearLayout.LayoutParams(-1, -2))
-
         timerView = TextView(this).apply {
             gravity = Gravity.CENTER
-            textSize = 42f
+            textSize = 46f
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
-            setPadding(12, 35, 12, 35)
-            setOnClickListener { toggleTimer() }
+            setTextColor(Color.rgb(48, 56, 50))
+            isClickable = false
+            isFocusable = false
             contentDescription = "Tik om de buitentijd te starten of pauzeren"
         }
-        root.addView(timerView, LinearLayout.LayoutParams(-1, 190))
+        root.addView(timerView, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun toggleTimer() {
@@ -170,7 +172,8 @@ class MainActivity : Activity() {
         val totals = previewTotals()
         val today = dateKeyFormat.format(Date())
         timerView.text = formatDuration(totals[today] ?: 0L)
-        timerView.setBackgroundColor(if (running) Color.rgb(38, 166, 91) else Color.rgb(226, 230, 225))
+        val background = if (running) Color.rgb(38, 166, 91) else Color.rgb(226, 230, 225)
+        root.setBackgroundColor(background)
         timerView.setTextColor(if (running) Color.WHITE else Color.rgb(48, 56, 50))
     }
 
