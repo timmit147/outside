@@ -4,10 +4,8 @@ import android.app.Activity
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.graphics.Color
 import android.graphics.Typeface
@@ -21,7 +19,6 @@ import java.util.Locale
 class MainActivity : Activity() {
     private lateinit var root: LinearLayout
     private lateinit var timerView: TextView
-    private lateinit var history: LinearLayout
     private var running = false
     private var startedAtElapsed = 0L
     private var startedAtWall = 0L
@@ -49,8 +46,9 @@ class MainActivity : Activity() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
-            setPadding(20, 24, 20, 12)
+            setPadding(14, 24, 14, 12)
             setBackgroundColor(Color.rgb(245, 246, 244))
+            isClickable = true
             setOnClickListener { toggleTimer() }
         }
         setContentView(root)
@@ -62,7 +60,7 @@ class MainActivity : Activity() {
             setTextColor(Color.rgb(48, 56, 50))
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
             setPadding(0, 4, 0, 18)
-            isClickable = false
+            setOnClickListener { toggleTimer() }
         }
         root.addView(title, LinearLayout.LayoutParams(-1, -2))
 
@@ -75,29 +73,6 @@ class MainActivity : Activity() {
             contentDescription = "Tik om de buitentijd te starten of pauzeren"
         }
         root.addView(timerView, LinearLayout.LayoutParams(-1, 190))
-
-        val historyTitle = TextView(this).apply {
-            text = "PER DAG"
-            textSize = 12f
-            letterSpacing = 0.12f
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            setTextColor(Color.rgb(115, 122, 116))
-            setPadding(4, 25, 4, 12)
-            isClickable = false
-        }
-        root.addView(historyTitle)
-
-        val scroll = ScrollView(this).apply {
-            isFillViewport = false
-            isVerticalScrollBarEnabled = true
-            setOnClickListener { toggleTimer() }
-        }
-        history = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            isClickable = false
-        }
-        scroll.addView(history)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
     }
 
     private fun toggleTimer() {
@@ -197,50 +172,6 @@ class MainActivity : Activity() {
         timerView.text = formatDuration(totals[today] ?: 0L)
         timerView.setBackgroundColor(if (running) Color.rgb(38, 166, 91) else Color.rgb(226, 230, 225))
         timerView.setTextColor(if (running) Color.WHITE else Color.rgb(48, 56, 50))
-
-        history.removeAllViews()
-        val sorted = totals.entries.filter { it.value > 0L }.sortedByDescending { it.key }
-        if (sorted.isEmpty()) {
-            val empty = TextView(this).apply {
-                text = "Je buitentijd verschijnt hier."
-                textSize = 14f
-                setTextColor(Color.rgb(135, 141, 135))
-                setPadding(4, 8, 4, 8)
-                isClickable = false
-            }
-            history.addView(empty)
-        } else {
-            sorted.forEach { (key, millis) ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(4, 13, 4, 13)
-                    isClickable = false
-                }
-                val date = try {
-                    if (key == today) "Vandaag" else dateLabelFormat.format(dateKeyFormat.parse(key) ?: Date())
-                } catch (_: Exception) { key }
-                val dateText = TextView(this).apply {
-                    text = date.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("nl", "NL")) else it.toString() }
-                    textSize = 15f
-                    setTextColor(Color.rgb(65, 73, 66))
-                    isClickable = false
-                }
-                val timeText = TextView(this).apply {
-                    text = formatDuration(millis)
-                    textSize = 15f
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    setTextColor(Color.rgb(48, 56, 50))
-                    gravity = Gravity.END
-                    isClickable = false
-                }
-                row.addView(dateText, LinearLayout.LayoutParams(0, -2, 1f))
-                row.addView(timeText)
-                history.addView(row)
-                val divider = View(this).apply { setBackgroundColor(Color.rgb(226, 229, 225)) }
-                history.addView(divider, LinearLayout.LayoutParams(-1, 1))
-            }
-        }
     }
 
     private fun formatDuration(millis: Long): String {
