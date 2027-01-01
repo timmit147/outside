@@ -50,8 +50,13 @@ class MainActivity : Activity() {
             WindowManager.LayoutParams.FLAG_FULLSCREEN
         )
         loadDailyTotals()
+        running = prefs.getBoolean(OutsideTimerService.KEY_RUNNING, false)
+        startedAtWall = prefs.getLong(OutsideTimerService.KEY_START_WALL, 0L)
         buildLayout()
         render()
+        if (running) {
+            handler.post(ticker)
+        }
     }
 
     private fun buildLayout() {
@@ -79,18 +84,43 @@ class MainActivity : Activity() {
 
     private fun toggleTimer() {
         if (running) {
-            commitRunningSession()
-            running = false
-            handler.removeCallbacks(ticker)
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            android.app.AlertDialog.Builder(this)
+                .setMessage("Timer stoppen?")
+                .setNegativeButton("Doorgaan", null)
+                .setPositiveButton("Stoppen") { _, _ -> stopTimerConfirmed() }
+                .show()
         } else {
-            startedAtElapsed = SystemClock.elapsedRealtime()
-            startedAtWall = System.currentTimeMillis()
-            running = true
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            handler.removeCallbacks(ticker)
-            handler.post(ticker)
+            android.app.AlertDialog.Builder(this)
+                .setMessage("Timer starten?")
+                .setNegativeButton("Annuleren", null)
+                .setPositiveButton("Starten") { _, _ -> startTimerConfirmed() }
+                .show()
         }
+    }
+
+    private fun startTimerConfirmed() {
+        val intent = Intent(this, OutsideTimerService::class.java).apply {
+            action = OutsideTimerService.ACTION_START
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+        running = true
+        startedAtWall = System.currentTimeMillis()
+        handler.removeCallbacks(ticker)
+        handler.post(ticker)
+        render()
+    }
+
+    private fun stopTimerConfirmed() {
+        val intent = Intent(this, OutsideTimerService::class.java).apply {
+            action = OutsideTimerService.ACTION_STOP
+        }
+        startService(intent)
+        running = false
+        handler.removeCallbacks(ticker)
         render()
     }
 
@@ -146,7 +176,7 @@ class MainActivity : Activity() {
     private fun previewTotals(): Map<String, Long> {
         val result = dailyTotals.toMutableMap()
         if (running) {
-            val duration = (SystemClock.elapsedRealtime() - startedAtElapsed).coerceAtLeast(0L)
+            val duration = (System.currentTimeMillis() - startedAtWall).coerceAtLeast(0L)
             var cursor = startedAtWall
             val end = startedAtWall + duration
             while (cursor < end) {
@@ -183,13 +213,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
-        if (running) {
-            commitRunningSession()
-            running = false
-            handler.removeCallbacks(ticker)
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            render()
-        }
+        handler.removeCallbacks(ticker)
         super.onStop()
     }
 
