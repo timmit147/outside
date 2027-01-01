@@ -302,11 +302,17 @@ class MainActivity : Activity() {
         return connection.inputStream.bufferedReader().use { it.readText() }
     }
 
-    private fun parseForm(value: String): Map<String, String> =
-        value.split("&").mapNotNull {
+    private fun parseForm(value: String): Map<String, String> {
+        val trimmed = value.trim()
+        if (trimmed.startsWith("{")) {
+            val json = JSONObject(trimmed)
+            return json.keys().asSequence().associateWith { key -> json.optString(key) }
+        }
+        return trimmed.split("&").mapNotNull {
             val parts = it.split("=", limit = 2)
             if (parts.size == 2) java.net.URLDecoder.decode(parts[0], "UTF-8") to java.net.URLDecoder.decode(parts[1], "UTF-8") else null
         }.toMap()
+    }
 
     private fun readJson(connection: HttpURLConnection): JSONObject {
         val code = connection.responseCode
