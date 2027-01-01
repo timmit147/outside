@@ -9,8 +9,8 @@ android {
         applicationId = "nl.timmit147.outside"
         minSdk = 23
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -20,6 +20,4 @@ android {
         jvmTarget = "17"
     }
 }
-dependencies {
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
-}
+dependencies {}
