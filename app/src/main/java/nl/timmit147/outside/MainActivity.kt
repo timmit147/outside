@@ -13,6 +13,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.content.Context
 import android.content.Intent
+import android.content.ClipboardManager
+import android.content.ClipData
+import android.widget.Toast
 import android.net.Uri
 import android.util.Base64
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -114,10 +117,7 @@ class MainActivity : Activity() {
                 val interval = (data["interval"]?.toLongOrNull() ?: 5L) * 1000L
                 val expires = (data["expires_in"]?.toLongOrNull() ?: 900L) * 1000L
                 handler.post {
-                    status.text = "Open $verifyUrl en vul deze code in:\n\n$userCode\n\nWachten op bevestiging…"
-                    status.setOnClickListener {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(verifyUrl)))
-                    }
+                    showDeviceCode(verifyUrl, userCode)
                 }
                 val deadline = SystemClock.elapsedRealtime() + expires
                 while (SystemClock.elapsedRealtime() < deadline) {
@@ -151,6 +151,60 @@ class MainActivity : Activity() {
                 handler.post { status.text = e.message ?: "Inloggen mislukt. Probeer opnieuw." }
             }
         }
+    }
+
+    private fun showDeviceCode(verifyUrl: String, userCode: String) {
+        root.removeAllViews()
+        root.setBackgroundColor(Color.rgb(238, 240, 238))
+
+        val title = TextView(this).apply {
+            text = "Bijna verbonden"
+            textSize = 27f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(48, 56, 50))
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        val instruction = TextView(this).apply {
+            text = "GitHub wordt geopend. De code is alvast gekopieerd. Plak hem daar om toestemming te geven."
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(70, 78, 72))
+            setPadding(12, 22, 12, 22)
+        }
+        val code = TextView(this).apply {
+            text = userCode
+            textSize = 34f
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("monospace", Typeface.BOLD)
+            setTextColor(Color.rgb(38, 120, 75))
+            setPadding(12, 18, 12, 18)
+        }
+        val copy = Button(this).apply {
+            text = "Code opnieuw kopiëren"
+            setOnClickListener {
+                copyDeviceCode(userCode)
+                Toast.makeText(this@MainActivity, "Code gekopieerd", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val open = Button(this).apply {
+            text = "GitHub opnieuw openen"
+            setOnClickListener {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(verifyUrl)))
+            }
+        }
+        root.addView(title)
+        root.addView(instruction)
+        root.addView(code)
+        root.addView(copy)
+        root.addView(open)
+
+        copyDeviceCode(userCode)
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(verifyUrl)))
+    }
+
+    private fun copyDeviceCode(code: String) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("GitHub inlogcode", code))
     }
 
     private fun showTimer() {
