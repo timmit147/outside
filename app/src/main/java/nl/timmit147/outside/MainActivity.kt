@@ -142,9 +142,9 @@ class MainActivity : Activity() {
                         handler.post { showTimer() }
                         return@execute
                     }
-                    val error = tokenData["error"]
-                    if (error == "access_denied" || error == "expired_token") error("GitHub-login verlopen of geweigerd")
-                    if (error != "authorization_pending" && error != "slow_down") error(tokenData["error_description"] ?: error ?: "Login mislukt")
+                    val errorCode = tokenData["error"]
+                    if (errorCode == "access_denied" || errorCode == "expired_token") error("GitHub-login verlopen of geweigerd")
+                    if (errorCode != "authorization_pending" && errorCode != "slow_down") error(tokenData["error_description"] ?: errorCode ?: "Login mislukt")
                 }
                 error("De inlogcode is verlopen. Probeer opnieuw.")
             } catch (e: Exception) {
@@ -252,7 +252,7 @@ class MainActivity : Activity() {
         val path = "/repos/$REPO/contents/data/$user.json"
         var sha: String? = null
         try { sha = apiGet(path, token).optString("sha").takeIf { it.isNotEmpty() } } catch (_: Exception) { }
-        val json = JSONObject().put("username", user).put("elapsed_ms", accumulated).put("updated_at", java.time.Instant.now().toString())
+        val json = JSONObject().put("username", user).put("elapsed_ms", accumulated).put("updated_at_ms", System.currentTimeMillis())
         val content = Base64.encodeToString(json.toString(2).toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         val body = JSONObject().put("message", "Update outside time for $user").put("content", content)
         if (sha != null) body.put("sha", sha)
