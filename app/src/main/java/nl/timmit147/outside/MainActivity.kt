@@ -212,6 +212,15 @@ class MainActivity : Activity() {
         return String.format(Locale.ROOT, "%02d:%02d:%02d", seconds / 3600L, (seconds % 3600L) / 60L, seconds % 60L)
     }
 
+    override fun onResume() {
+        super.onResume()
+        running = prefs.getBoolean(OutsideTimerService.KEY_RUNNING, false)
+        startedAtWall = prefs.getLong(OutsideTimerService.KEY_START_WALL, 0L)
+        render()
+        handler.removeCallbacks(ticker)
+        if (running) handler.post(ticker)
+    }
+
     override fun onStop() {
         handler.removeCallbacks(ticker)
         super.onStop()
